@@ -3,11 +3,13 @@ import type {
   Alert,
   AlertList,
   AnalyticsSummary,
+  CalibrationEvent,
   ChartDataPoint,
   DriftReport,
   GradingResult,
   GradingSession,
   HealthStatus,
+  MillSettings,
   ROIComparison,
   ROIInput,
   ROIProjection,
@@ -145,6 +147,24 @@ export const alertsApi = {
       const critical = data.alerts.filter((a) => a.severity === 'critical' && !a.is_resolved).length;
       return { total: data.total, unresolved, critical };
     }),
+};
+
+// ── Settings API ──────────────────────────────────────────────────────────────
+export const settingsApi = {
+  get: (): Promise<MillSettings> =>
+    client.get('/api/v1/settings').then((r) => r.data),
+
+  update: (payload: Partial<MillSettings>): Promise<MillSettings> =>
+    client.put('/api/v1/settings', payload).then((r) => r.data),
+};
+
+// ── Calibration API ───────────────────────────────────────────────────────────
+export const calibrationApi = {
+  submit: (payload: { lab_pol: number; notes?: string }): Promise<CalibrationEvent> =>
+    client.post('/api/v1/grading/calibrate', payload).then((r) => r.data),
+
+  getHistory: (): Promise<CalibrationEvent[]> =>
+    client.get('/api/v1/grading/calibration-history').then((r) => r.data),
 };
 
 // ── Health API ────────────────────────────────────────────────────────────────

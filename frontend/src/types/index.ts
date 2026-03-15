@@ -237,6 +237,24 @@ export interface SensorReading {
 // ── ConfidenceBand (backward compat) ──────────────────────────────────────────
 export type ConfidenceBand = 'HIGH' | 'MEDIUM' | 'LOW';
 
+// ── Settings ──────────────────────────────────────────────────────────────────
+export interface MillSettings {
+  mill_name: string;
+  location: string;
+  daily_capacity_tonnes: number;
+  contact_email: string;
+  season_start: string;
+  season_end: string;
+}
+
+// ── Calibration ───────────────────────────────────────────────────────────────
+export interface CalibrationEvent {
+  id: string;
+  lab_pol: number;
+  notes?: string;
+  created_at: string;
+}
+
 // ── TrendDataPoint (backward compat — Phase 1 scaffold) ───────────────────────
 export interface TrendDataPoint {
   timestamp: string;
