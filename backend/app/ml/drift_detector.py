@@ -1,189 +1,362 @@
 """
-Data drift detector for CaneIQ ML pipeline.
+Data drift detector for the CaneIQ ML pipeline.
 
-Uses Population Stability Index (PSI) and Kolmogorov-Smirnov tests
-to detect covariate and concept drift in incoming sensor data.
+Two complementary statistical tests are run on five key features:
+  nir_sucrose_band_1680nm       — primary Pol% predictor
+  nir_moisture_band_1450nm      — main negative SHAP driver
+  moisture_proxy                — raw tabular moisture
+  harvest_age_normalized        — non-linear age feature
+  nir_sucrose_moisture_ratio    — ratio feature (sensitive to calibration drift)
 
-Triggers alerts when drift exceeds configurable thresholds.
+Population Stability Index (PSI)
+─────────────────────────────────
+  PSI = Σ (actual_pct − expected_pct) × ln(actual_pct / expected_pct)
+  < 0.10 : stable             → no action
+  0.10–0.20 : monitor         → schedule sensor check
+  > 0.20 : recalibrate        → pause grading, run lab reference check
+
+Kolmogorov–Smirnov Two-Sample Test
+────────────────────────────────────
+  p < 0.05 : warning (distribution shifted)
+  p < 0.01 : critical (significant shift)
+
+Reference: Gómez et al. (2020) NIR sensor drift characterisation for sugarcane.
 """
 from __future__ import annotations
 
-import json
+import logging
 from dataclasses import dataclass, field
-from pathlib import Path
+from datetime import datetime
 from typing import Optional
 
 import numpy as np
+import pandas as pd
 from scipy import stats
 
+logger = logging.getLogger(__name__)
 
-# ── Thresholds ────────────────────────────────────────────────────────────────
-PSI_THRESHOLD_WARN = 0.10     # PSI 0.1–0.2 → moderate drift
-PSI_THRESHOLD_ALERT = 0.20    # PSI > 0.2 → significant drift
-KS_P_THRESHOLD = 0.05         # p < 0.05 → statistically significant shift
+# Features monitored for drift (match DataFrame column names from readings_to_dataframe)
+MONITORED_FEATURES = [
+    "nir_sucrose_band_1680nm",
+    "nir_moisture_band_1450nm",
+    "moisture_proxy",
+    "harvest_age_normalized",
+    "nir_sucrose_moisture_ratio",
+]
+
+# PSI thresholds
+PSI_STABLE   = 0.10
+PSI_WARNING  = 0.20
+
+
+# ── Result dataclasses ────────────────────────────────────────────────────────
+@dataclass
+class KSTestResult:
+    """Result of a Kolmogorov–Smirnov two-sample test on one feature."""
+    feature:        str
+    statistic:      float
+    p_value:        float
+    drift_detected: bool  = False   # p < 0.05
+    severity:       str   = "none"  # "none" | "warning" | "critical"
+
+    def __post_init__(self) -> None:
+        self.drift_detected = self.p_value < 0.05
+        if self.p_value < 0.01:
+            self.severity = "critical"
+        elif self.p_value < 0.05:
+            self.severity = "warning"
+        else:
+            self.severity = "none"
 
 
 @dataclass
 class DriftReport:
-    feature: str
-    psi: float
-    ks_statistic: float
-    ks_p_value: float
-    is_drifted: bool
-    severity: str  # NONE, WARN, ALERT
-    message: str
+    """Aggregated drift analysis result for a monitoring window."""
+    timestamp:           datetime
+    psi_scores:          dict[str, float]
+    ks_results:          dict[str, KSTestResult]
+    overall_drift_score: float          # mean of psi_scores values
+    drift_detected:      bool           # overall_drift_score > PSI_STABLE
+    affected_features:   list[str]      # features where psi > PSI_STABLE
+    recommended_action:  str
+    severity:            str            # "none" | "warning" | "critical"
 
 
 @dataclass
-class DriftSummary:
-    n_features_checked: int
-    n_drifted: int
-    overall_drifted: bool
-    severity: str
-    reports: list[DriftReport] = field(default_factory=list)
+class SensorHealthReport:
+    """NIR spectrometer and camera health assessment."""
+    nir_health:     str              # "healthy" | "degraded" | "failed"
+    camera_health:  str
+    overall_status: str              # "healthy" | "degraded" | "critical"
+    warnings:       list[str] = field(default_factory=list)
 
 
+# ── Statistical functions ─────────────────────────────────────────────────────
+def compute_psi(
+    baseline: np.ndarray,
+    current:  np.ndarray,
+    buckets:  int = 10,
+) -> float:
+    """
+    Population Stability Index — measures distributional shift.
+
+    PSI = Σ (actual_pct − expected_pct) × ln(actual_pct / expected_pct)
+
+    Interpretation:
+      PSI < 0.10  — stable, no action needed
+      0.10–0.20  — monitor, schedule sensor calibration check
+      > 0.20     — significant shift, recalibrate sensor before grading
+
+    Bucketing uses percentile boundaries from the baseline (reference)
+    distribution to ensure fair comparison on non-uniform distributions.
+
+    Parameters
+    ----------
+    baseline : ndarray — training / reference window data
+    current  : ndarray — recent production window data
+    buckets  : int — number of percentile buckets (default 10)
+
+    Returns
+    -------
+    psi : float ≥ 0
+    """
+    eps = 1e-6   # avoids log(0) when a bucket is empty
+
+    baseline = np.asarray(baseline, dtype=np.float64).ravel()
+    current  = np.asarray(current,  dtype=np.float64).ravel()
+
+    if len(baseline) < buckets or len(current) < 5:
+        return 0.0
+
+    # Percentile-based bucket edges from baseline
+    edges = np.percentile(baseline, np.linspace(0, 100, buckets + 1))
+    edges = np.unique(edges)
+    if len(edges) < 2:
+        return 0.0
+
+    # Bin counts
+    base_counts, _ = np.histogram(baseline, bins=edges)
+    curr_counts, _ = np.histogram(current,  bins=edges)
+
+    # Proportions with epsilon smoothing
+    base_pct = (base_counts + eps) / (len(baseline) + eps * buckets)
+    curr_pct = (curr_counts + eps) / (len(current)  + eps * buckets)
+
+    psi = float(np.sum((curr_pct - base_pct) * np.log(curr_pct / base_pct)))
+    return max(0.0, psi)
+
+
+def ks_test(
+    baseline: np.ndarray,
+    current:  np.ndarray,
+    feature:  str = "",
+) -> KSTestResult:
+    """
+    Two-sample Kolmogorov–Smirnov test for distributional equality.
+
+    Returns KSTestResult with severity assigned based on p-value:
+      p ≥ 0.05  — none (no evidence of shift)
+      p < 0.05  — warning
+      p < 0.01  — critical
+    """
+    baseline = np.asarray(baseline, dtype=np.float64).ravel()
+    current  = np.asarray(current,  dtype=np.float64).ravel()
+
+    if len(baseline) < 5 or len(current) < 5:
+        return KSTestResult(feature=feature, statistic=0.0, p_value=1.0)
+
+    ks_stat, p_val = stats.ks_2samp(baseline, current)
+    return KSTestResult(
+        feature=feature,
+        statistic=round(float(ks_stat), 5),
+        p_value=round(float(p_val), 6),
+    )
+
+
+# ── Drift detector class ──────────────────────────────────────────────────────
 class DriftDetector:
     """
     Monitors feature distributions against a reference (training) window.
 
-    Usage:
-        detector = DriftDetector()
-        detector.set_reference(reference_df)
-        summary = detector.check(new_data_df)
+    Maintains an internal baseline set at training time.
+    Call monitor_feature_drift() periodically (e.g. daily) with the
+    current production DataFrame to get actionable DriftReport.
+
+    Usage
+    -----
+    detector = DriftDetector()
+    detector.set_reference_df(training_df)   # set once after training
+    report = detector.monitor_feature_drift(training_df, today_df)
+    if report.drift_detected:
+        logger.warning(report.recommended_action)
     """
 
-    def __init__(self, reference_window_size: int = 1000):
-        self._reference: Optional[dict[str, np.ndarray]] = None
-        self._reference_window_size = reference_window_size
-        self._recent_buffer: list[dict] = []
+    def __init__(self) -> None:
+        self._reference: Optional[pd.DataFrame] = None
 
-    def set_reference(self, reference_data: dict[str, list[float]]) -> None:
-        """Set the training/reference distribution."""
-        self._reference = {
-            feat: np.array(vals, dtype=np.float64)
-            for feat, vals in reference_data.items()
-            if vals
-        }
+    def set_reference_df(self, df: pd.DataFrame) -> None:
+        """Store the training/reference DataFrame for future comparisons."""
+        self._reference = df.copy()
+        logger.info("Drift reference set", n_rows=len(df))
 
-    def add_sample(self, features: dict) -> None:
-        """Add an inference sample to the rolling buffer."""
-        self._recent_buffer.append({
-            k: v for k, v in features.items()
-            if isinstance(v, (int, float))
-        })
-        # Keep only the most recent N samples
-        if len(self._recent_buffer) > self._reference_window_size:
-            self._recent_buffer.pop(0)
-
-    def check(self, new_data: Optional[dict[str, list[float]]] = None) -> DriftSummary:
+    def monitor_feature_drift(
+        self,
+        baseline_df: pd.DataFrame,
+        current_df:  pd.DataFrame,
+    ) -> DriftReport:
         """
-        Check for drift between reference and current data.
+        Run PSI and KS tests on the 5 key monitoring features.
 
         Parameters
         ----------
-        new_data : optional override; uses internal buffer if None
+        baseline_df : DataFrame — training/reference window (columns from readings_to_dataframe)
+        current_df  : DataFrame — current production window
+
+        Returns
+        -------
+        DriftReport with per-feature scores, overall score, and recommended action.
         """
-        if self._reference is None:
-            return DriftSummary(0, 0, False, "NONE", [])
+        psi_scores: dict[str, float] = {}
+        ks_results: dict[str, KSTestResult] = {}
 
-        if new_data is None:
-            if len(self._recent_buffer) < 30:
-                return DriftSummary(0, 0, False, "NONE", [])
-            new_data = self._buffer_to_dict()
+        for feat in MONITORED_FEATURES:
+            # Use available features only (graceful degradation)
+            base_col = baseline_df[feat].dropna().values if feat in baseline_df.columns else np.array([])
+            curr_col = current_df[feat].dropna().values  if feat in current_df.columns  else np.array([])
 
-        reports: list[DriftReport] = []
-
-        for feat in self._reference:
-            if feat not in new_data:
+            if len(base_col) < 5 or len(curr_col) < 5:
+                psi_scores[feat] = 0.0
+                ks_results[feat] = KSTestResult(feature=feat, statistic=0.0, p_value=1.0)
                 continue
 
-            ref = self._reference[feat]
-            cur = np.array(new_data[feat], dtype=np.float64)
+            psi_scores[feat] = round(compute_psi(base_col, curr_col), 5)
+            ks_results[feat] = ks_test(base_col, curr_col, feature=feat)
 
-            if len(cur) < 10:
-                continue
+        overall_score    = round(float(np.mean(list(psi_scores.values()))), 5)
+        drift_detected   = overall_score > PSI_STABLE
+        affected         = [f for f, p in psi_scores.items() if p > PSI_STABLE]
 
-            psi = self._compute_psi(ref, cur)
-            ks_stat, ks_p = stats.ks_2samp(ref, cur)
+        # Determine severity
+        max_psi = max(psi_scores.values(), default=0.0)
+        ks_critical = any(r.severity == "critical" for r in ks_results.values())
+        if max_psi > PSI_WARNING or ks_critical:
+            severity = "critical"
+            action = (
+                "⛔ CRITICAL DRIFT — Pause automated grading. "
+                f"Affected features: {', '.join(affected)}. "
+                "Run lab reference check and recalibrate sensors before resuming."
+            )
+        elif drift_detected:
+            severity = "warning"
+            action = (
+                "⚠ DRIFT WARNING — Schedule sensor calibration check. "
+                f"Affected features: {', '.join(affected)}. "
+                "Increase lab validation frequency."
+            )
+        else:
+            severity = "none"
+            action = "✓ No significant drift detected. Continue normal operation."
 
-            if psi >= PSI_THRESHOLD_ALERT:
-                severity = "ALERT"
-                is_drifted = True
-                msg = f"Significant drift in '{feat}': PSI={psi:.3f}"
-            elif psi >= PSI_THRESHOLD_WARN or ks_p < KS_P_THRESHOLD:
-                severity = "WARN"
-                is_drifted = True
-                msg = f"Moderate drift in '{feat}': PSI={psi:.3f}, KS p={ks_p:.4f}"
-            else:
-                severity = "NONE"
-                is_drifted = False
-                msg = f"No drift in '{feat}': PSI={psi:.3f}"
-
-            reports.append(DriftReport(
-                feature=feat,
-                psi=round(psi, 4),
-                ks_statistic=round(float(ks_stat), 4),
-                ks_p_value=round(float(ks_p), 4),
-                is_drifted=is_drifted,
-                severity=severity,
-                message=msg,
-            ))
-
-        n_drifted = sum(1 for r in reports if r.is_drifted)
-        overall = n_drifted > 0
-        max_severity = "NONE"
-        if any(r.severity == "ALERT" for r in reports):
-            max_severity = "ALERT"
-        elif any(r.severity == "WARN" for r in reports):
-            max_severity = "WARN"
-
-        return DriftSummary(
-            n_features_checked=len(reports),
-            n_drifted=n_drifted,
-            overall_drifted=overall,
-            severity=max_severity,
-            reports=reports,
+        logger.info(
+            "Drift report generated",
+            overall_psi=overall_score,
+            drift_detected=drift_detected,
+            severity=severity,
+            n_affected=len(affected),
         )
 
-    # ── Helpers ───────────────────────────────────────────────────────────────
-    @staticmethod
-    def _compute_psi(reference: np.ndarray, current: np.ndarray, n_bins: int = 10) -> float:
+        return DriftReport(
+            timestamp=datetime.utcnow(),
+            psi_scores=psi_scores,
+            ks_results=ks_results,
+            overall_drift_score=overall_score,
+            drift_detected=drift_detected,
+            affected_features=affected,
+            recommended_action=action,
+            severity=severity,
+        )
+
+    def check_sensor_health(self, recent_readings: list) -> SensorHealthReport:
         """
-        Population Stability Index.
-        PSI = Σ (actual% − expected%) × ln(actual% / expected%)
+        Assess NIR spectrometer and camera health from recent readings.
+
+        NIR health checks:
+          - Stuck signal: std of nir_spectrum_raw across readings < 0.01
+            (spectrometer returning constant values — lamp failure or fibre break)
+          - Saturation: >5% of readings have mean absorbance > 1.4
+            (integration time too long or window contaminated)
+
+        Camera health check:
+          - Low image variance: std of image_embedding[:8] across readings < 0.05
+            (camera signal collapsed — lens covered or connection issue)
+
+        Returns
+        -------
+        SensorHealthReport with warnings list and overall_status.
         """
-        bins = np.percentile(reference, np.linspace(0, 100, n_bins + 1))
-        bins = np.unique(bins)
-        if len(bins) < 2:
-            return 0.0
+        if not recent_readings:
+            return SensorHealthReport(
+                nir_health="unknown",
+                camera_health="unknown",
+                overall_status="unknown",
+                warnings=["No readings available for sensor health check"],
+            )
 
-        ref_counts, _ = np.histogram(reference, bins=bins)
-        cur_counts, _ = np.histogram(current, bins=bins)
+        nir_spectra = np.array([r.nir_spectrum_raw for r in recent_readings])
+        image_embs  = np.array([r.image_embedding[:8] for r in recent_readings])
 
-        eps = 1e-8
-        ref_pct = (ref_counts + eps) / (len(reference) + eps)
-        cur_pct = (cur_counts + eps) / (len(current) + eps)
+        warnings: list[str] = []
+        nir_health    = "healthy"
+        camera_health = "healthy"
 
-        psi = float(np.sum((cur_pct - ref_pct) * np.log(cur_pct / ref_pct)))
-        return max(0.0, psi)
+        # ── NIR: stuck signal check ────────────────────────────────────────────
+        nir_per_band_std = float(np.std(nir_spectra, axis=0).mean())
+        if nir_per_band_std < 0.01:
+            nir_health = "degraded"
+            warnings.append(
+                f"NIR signal appears stuck (mean band std={nir_per_band_std:.4f} < 0.01). "
+                "Possible lamp failure, fibre break, or integration time error."
+            )
 
-    def _buffer_to_dict(self) -> dict[str, list[float]]:
-        if not self._recent_buffer:
-            return {}
-        keys = set().union(*[d.keys() for d in self._recent_buffer])
-        return {
-            k: [d[k] for d in self._recent_buffer if k in d]
-            for k in keys
-        }
+        # ── NIR: saturation check ─────────────────────────────────────────────
+        saturated_fraction = float(np.mean(nir_spectra.mean(axis=1) > 1.4))
+        if saturated_fraction > 0.05:
+            nir_health = "degraded"
+            warnings.append(
+                f"NIR saturation in {saturated_fraction*100:.1f}% of readings "
+                f"(mean absorbance > 1.4). Reduce integration time or clean optical window."
+            )
 
+        # ── Camera: low variance check ────────────────────────────────────────
+        cam_emb_std = float(np.std(image_embs, axis=0).mean())
+        if cam_emb_std < 0.05:
+            camera_health = "degraded"
+            warnings.append(
+                f"Camera embedding variance low (mean std={cam_emb_std:.4f} < 0.05). "
+                "Possible lens obstruction, RTSP connection drop, or lighting failure."
+            )
 
-# ── Singleton ─────────────────────────────────────────────────────────────────
-_detector_instance: Optional[DriftDetector] = None
+        # ── Overall status ─────────────────────────────────────────────────────
+        if nir_health == "degraded" or camera_health == "degraded":
+            overall = "degraded"
+        else:
+            overall = "healthy"
 
+        # Escalate to critical if both sensors degraded
+        if nir_health == "degraded" and camera_health == "degraded":
+            overall = "critical"
 
-def get_drift_detector() -> DriftDetector:
-    global _detector_instance
-    if _detector_instance is None:
-        _detector_instance = DriftDetector()
-    return _detector_instance
+        logger.info(
+            "Sensor health check",
+            nir=nir_health,
+            camera=camera_health,
+            overall=overall,
+            n_warnings=len(warnings),
+        )
+
+        return SensorHealthReport(
+            nir_health=nir_health,
+            camera_health=camera_health,
+            overall_status=overall,
+            warnings=warnings,
+        )
