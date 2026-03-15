@@ -17,7 +17,15 @@ from app.config import settings
 # ── Engine & session factory ──────────────────────────────────────────────────
 _is_sqlite = settings.database_url.startswith("sqlite")
 _engine_kwargs: dict = {"echo": settings.debug}
-if not _is_sqlite:
+
+if _is_sqlite:
+    # NullPool: each session gets its own fresh connection — avoids StaticPool's
+    # "session provisioning" concurrency error when multiple sessions are created
+    # in quick succession within the same async task (e.g. batch endpoint).
+    from sqlalchemy.pool import NullPool
+    _engine_kwargs["poolclass"] = NullPool
+    _engine_kwargs["connect_args"] = {"check_same_thread": False}
+else:
     _engine_kwargs.update({"pool_size": 10, "max_overflow": 20, "pool_pre_ping": True})
 
 engine = create_async_engine(settings.database_url, **_engine_kwargs)

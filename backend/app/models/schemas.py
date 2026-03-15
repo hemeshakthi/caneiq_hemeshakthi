@@ -162,12 +162,14 @@ class ROIProjection(BaseModel):
 
 
 class CalibrationEventIn(BaseModel):
+    model_config = {"protected_namespaces": ()}
+
     lab_pol_actual:      float = Field(..., ge=8.0, le=28.0, description="Lab titration Pol% result")
     model_pol_predicted: float = Field(..., ge=8.0, le=28.0, description="Model predicted Pol%")
 
 
 class CalibrationEventOut(BaseModel):
-    model_config = {"from_attributes": True}
+    model_config = {"from_attributes": True, "protected_namespaces": ()}
 
     id:                      str   = Field(..., description="Calibration event UUID")
     timestamp:               str   = Field(..., description="ISO-8601 timestamp")

@@ -24,11 +24,17 @@ const dmMono = DM_Mono({
 
 export const metadata: Metadata = {
   title: {
-    default:  'CaneIQ — AI Cane Grading Platform | ISMA SugarNXT',
+    default:  'CaneIQ — AI Cane Grading | ISMA SugarNXT 2025',
     template: '%s | CaneIQ',
   },
-  description: 'Real-time AI sugarcane grading — Pol% estimation with ±0.18% accuracy. ISMA SugarNXT platform.',
-  keywords: ['sugarcane', 'grading', 'AI', 'Pol%', 'NIR spectroscopy', 'ISMA', 'SugarNXT'],
+  description:
+    'Real-time Pol% estimation ±0.18% accuracy — multi-modal AI (NIR + RGB + tabular) with SHAP explainability, drift detection, and ROI analytics for industrial sugar mills.',
+  keywords: ['sugarcane', 'grading', 'AI', 'Pol%', 'NIR spectroscopy', 'ISMA', 'SugarNXT', 'SHAP'],
+  openGraph: {
+    title:       'CaneIQ — AI Cane Grading | ISMA SugarNXT 2025',
+    description: 'Real-time Pol% estimation ±0.18% accuracy with SHAP explainability and ROI analytics.',
+    type:        'website',
+  },
 };
 
 export const viewport: Viewport = {

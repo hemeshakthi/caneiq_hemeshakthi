@@ -62,7 +62,9 @@ async def _save_response(response: GradingResponse, db: AsyncSession) -> str:
     """Persist GradingResponse to grading_sessions and return session_id str."""
     session_id = uuid.uuid4()
 
-    # Ensure truck row exists (upsert-like)
+    # Ensure truck row exists. db.get() checks the identity map first, so
+    # trucks already added in this session (e.g. by a previous batch item)
+    # are found without hitting the DB again.  No rollback needed.
     existing = await db.get(Truck, response.truck_id)
     if existing is None:
         truck = Truck(
@@ -74,10 +76,6 @@ async def _save_response(response: GradingResponse, db: AsyncSession) -> str:
             field_zone     = response.field_zone,
         )
         db.add(truck)
-        try:
-            await db.flush()
-        except Exception:
-            await db.rollback()
 
     shap_list = [item.model_dump() for item in response.shap_data]
 
@@ -188,6 +186,41 @@ async def simulate(
         scenario  = scenario,
     )
     return grading_response
+
+
+# ── POST /batch ───────────────────────────────────────────────────────────────
+@router.post("/batch", summary="Batch-grade up to 10 trucks in a single API call")
+async def batch_predict(
+    requests_body: list[GradingRequest],
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+) -> list[dict[str, Any]]:
+    """
+    Grade up to 10 trucks per call, all sharing one DB session.
+    ML inference is sequential (CPython GIL means asyncio.gather gives no
+    speedup for CPU-bound sklearn/numpy work).  The benefit vs N separate calls
+    is one TCP round-trip instead of N.
+    """
+    from fastapi import HTTPException
+    if not requests_body:
+        raise HTTPException(status_code=422, detail="Request list must not be empty")
+    if len(requests_body) > 10:
+        raise HTTPException(status_code=422, detail="Batch size max is 10")
+
+    output: list[dict[str, Any]] = []
+    for i, req in enumerate(requests_body):
+        try:
+            gr = await predict_and_explain(req, request.app.state)
+            session_id = await _save_response(gr, db)
+            gr = gr.model_copy(update={"session_id": session_id})
+            output.append(gr.model_dump())
+        except Exception as exc:
+            logger.error("batch_item_failed", index=i, error=str(exc))
+            output.append({"error": str(exc), "index": i})
+
+    request.app.state.prediction_count += len(requests_body)
+    logger.info("batch_predict", count=len(requests_body))
+    return output
 
 
 # ── GET /sessions ─────────────────────────────────────────────────────────────

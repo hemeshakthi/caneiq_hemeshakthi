@@ -143,8 +143,16 @@ async def validation_exception_handler(request: Request, exc: Any) -> JSONRespon
 
 @app.exception_handler(500)
 async def internal_exception_handler(request: Request, exc: Any) -> JSONResponse:
+    import traceback
     request_id = getattr(request.state, "request_id", str(uuid.uuid4()))
-    logger.error("unhandled_exception", error=str(exc), request_id=request_id)
+    logger.error(
+        "unhandled_exception",
+        error=str(exc),
+        exc_type=type(exc).__name__,
+        stack_trace=traceback.format_exc(),
+        request_id=request_id,
+        path=request.url.path,
+    )
     return JSONResponse(
         status_code=500,
         content={

@@ -9,6 +9,7 @@ import Header from './Header';
 import { useCaneIQStore } from '@/store';
 import DemoController from '@/components/ui/DemoController';
 import DemoWalkthrough from '@/components/ui/DemoWalkthrough';
+import OfflineIndicator from '@/components/ui/OfflineIndicator';
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -54,6 +55,7 @@ function ShellInner({ children }: { children: React.ReactNode }) {
       </div>
 
       {/* Floating overlays — always rendered inside the shell */}
+      <OfflineIndicator />
       <DemoController />
       <DemoWalkthrough />
     </div>
