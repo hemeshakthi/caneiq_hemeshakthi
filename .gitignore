@@ -1,0 +1,102 @@
+# === Python ===
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+build/
+develop-eggs/
+dist/
+downloads/
+eggs/
+.eggs/
+lib/
+lib64/
+parts/
+sdist/
+var/
+wheels/
+*.egg-info/
+.installed.cfg
+*.egg
+MANIFEST
+
+# Virtual environments
+.env
+.venv
+env/
+venv/
+ENV/
+env.bak/
+venv.bak/
+
+# pytest
+.pytest_cache/
+.coverage
+htmlcov/
+.tox/
+coverage.xml
+*.cover
+
+# mypy
+.mypy_cache/
+.dmypy.json
+dmypy.json
+
+# Jupyter Notebooks
+.ipynb_checkpoints
+
+# === Node / Next.js ===
+node_modules/
+.next/
+out/
+build/
+*.tsbuildinfo
+.vercel
+
+# === ML Artifacts ===
+ml_research/model_artifacts/*.pkl
+ml_research/model_artifacts/*.joblib
+ml_research/model_artifacts/*.pt
+ml_research/model_artifacts/*.onnx
+ml_research/model_artifacts/*.json
+!ml_research/model_artifacts/.gitkeep
+
+# === Docker ===
+.dockerignore
+
+# === Environment ===
+.env
+.env.local
+.env.development.local
+.env.test.local
+.env.production.local
+
+# === OS ===
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+*~
+
+# === IDE ===
+.idea/
+.vscode/
+*.sublime-project
+*.sublime-workspace
+
+# === Logs ===
+*.log
+logs/
+
+# === Database ===
+*.db
+*.sqlite3
+postgres_data/
+
+# === Redis ===
+dump.rdb
+
+# === Coverage ===
+.coverage
+htmlcov/

@@ -1,0 +1,86 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap');
+
+@layer base {
+  :root {
+    --background: 240 10% 3.9%;
+    --foreground: 0 0% 98%;
+    --card: 240 10% 6%;
+    --card-foreground: 0 0% 98%;
+    --border: 240 3.7% 15.9%;
+    --input: 240 3.7% 15.9%;
+    --primary: 142.1 76.2% 36.3%;
+    --primary-foreground: 355.7 100% 97.3%;
+    --muted: 240 3.7% 15.9%;
+    --muted-foreground: 240 5% 64.9%;
+    --accent: 240 3.7% 15.9%;
+  }
+
+  * {
+    @apply border-border;
+  }
+
+  body {
+    @apply bg-gray-950 text-gray-100 font-sans antialiased;
+  }
+
+  h1, h2, h3, h4, h5, h6 {
+    @apply font-semibold tracking-tight;
+  }
+}
+
+@layer components {
+  .card {
+    @apply rounded-xl border border-gray-800 bg-gray-900 p-6 shadow-lg;
+  }
+
+  .metric-card {
+    @apply card transition-all duration-200 hover:border-caneiq-700 hover:shadow-caneiq-900/20;
+  }
+
+  .btn-primary {
+    @apply inline-flex items-center gap-2 rounded-lg bg-caneiq-600 px-4 py-2 text-sm font-medium
+           text-white transition-colors hover:bg-caneiq-500 disabled:opacity-50 disabled:cursor-not-allowed;
+  }
+
+  .btn-secondary {
+    @apply inline-flex items-center gap-2 rounded-lg border border-gray-700 bg-gray-800 px-4 py-2
+           text-sm font-medium text-gray-300 transition-colors hover:bg-gray-700;
+  }
+
+  .badge {
+    @apply inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold;
+  }
+
+  .badge-grade-A { @apply badge bg-green-500/20 text-green-400 ring-1 ring-green-500/30; }
+  .badge-grade-B { @apply badge bg-lime-500/20 text-lime-400 ring-1 ring-lime-500/30; }
+  .badge-grade-C { @apply badge bg-yellow-500/20 text-yellow-400 ring-1 ring-yellow-500/30; }
+  .badge-grade-D { @apply badge bg-orange-500/20 text-orange-400 ring-1 ring-orange-500/30; }
+  .badge-grade-R { @apply badge bg-red-500/20 text-red-400 ring-1 ring-red-500/30; }
+
+  .sidebar-link {
+    @apply flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium text-gray-400
+           transition-colors hover:bg-gray-800 hover:text-gray-100;
+  }
+
+  .sidebar-link-active {
+    @apply sidebar-link bg-caneiq-900/50 text-caneiq-400 hover:bg-caneiq-900/70 hover:text-caneiq-300;
+  }
+}
+
+@layer utilities {
+  .text-gradient {
+    @apply bg-gradient-to-r from-caneiq-400 to-emerald-300 bg-clip-text text-transparent;
+  }
+
+  .scrollbar-hide {
+    -ms-overflow-style: none;
+    scrollbar-width: none;
+  }
+  .scrollbar-hide::-webkit-scrollbar {
+    display: none;
+  }
+}
