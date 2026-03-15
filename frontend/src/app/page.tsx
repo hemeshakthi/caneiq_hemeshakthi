@@ -1,172 +1,243 @@
-import Link from 'next/link';
-import { ArrowRight, BarChart3, CircuitBoard, Cpu, Shield, Zap } from 'lucide-react';
+'use client';
 
+import { useEffect } from 'react';
+import Link from 'next/link';
+import { useRouter } from 'next/navigation';
+import { motion } from 'framer-motion';
+import { ArrowRight, Cpu, Eye, Zap } from 'lucide-react';
+
+// ── Architecture diagram ──────────────────────────────────────────────────────
+function ArchDiagram() {
+  const nodes = [
+    { label: 'Sensor Array',  sub: 'NIR · RGB · Brix',      x: 60  },
+    { label: 'Edge (Jetson)', sub: 'Orin Nano · 47ms',       x: 220 },
+    { label: 'FastAPI',       sub: 'Ensemble · SHAP',        x: 380 },
+    { label: 'Dashboard',     sub: 'Live · ROI · Alerts',    x: 540 },
+  ];
+
+  return (
+    <svg viewBox="0 0 660 100" className="mx-auto w-full max-w-2xl" xmlns="http://www.w3.org/2000/svg">
+      <defs>
+        <style>{`
+          @keyframes dashFlow { to { stroke-dashoffset: -20; } }
+          .flow-line { animation: dashFlow 1.4s linear infinite; }
+        `}</style>
+      </defs>
+
+      {/* Connecting lines */}
+      {[160, 320, 480].map((x) => (
+        <line key={x} x1={x} y1={35} x2={x + 60} y2={35}
+          stroke="#10B981" strokeWidth="1.5" strokeDasharray="6 4"
+          className="flow-line" opacity="0.55" />
+      ))}
+
+      {/* Arrow heads */}
+      {[217, 377, 537].map((x) => (
+        <polygon key={x} points={`${x},30 ${x + 8},35 ${x},40`}
+          fill="#10B981" opacity="0.65" />
+      ))}
+
+      {/* Nodes */}
+      {nodes.map(({ label, sub, x }) => (
+        <g key={label} transform={`translate(${x}, 12)`}>
+          <rect x="0" y="0" width="100" height="46" rx="7"
+            fill="#0F1726" stroke="#10B981" strokeWidth="1" opacity="0.95" />
+          <text x="50" y="19" textAnchor="middle"
+            fill="#E5E7EB" fontSize="9" fontFamily="system-ui" fontWeight="600">{label}</text>
+          <text x="50" y="32" textAnchor="middle"
+            fill="#6B7280" fontSize="7.5" fontFamily="monospace">{sub}</text>
+        </g>
+      ))}
+    </svg>
+  );
+}
+
+// ── Feature cards ─────────────────────────────────────────────────────────────
 const FEATURES = [
   {
-    icon: Cpu,
-    title: 'Causally-Grounded AI',
-    desc: 'XGBoost + Ridge + Image ensemble with causal masking. MAE ±0.18% Pol — 8× better than manual.',
-    color: 'text-emerald-400',
-    bg: 'bg-emerald-500/10',
+    Icon:  Zap,
+    title: 'Multi-Modal Fusion',
+    desc:  'RGB camera + NIR spectrum + tabular sensor data fused via cross-attention ensemble. XGBoost · Ridge · CNN — three models, one consensus.',
+    tag:   '3-model ensemble',
+    color: 'emerald',
   },
   {
-    icon: Zap,
-    title: '47 ms Edge Inference',
-    desc: 'FastAPI backend with ONNX export path. Works offline on raspberry-pi class edge hardware.',
-    color: 'text-amber-400',
-    bg: 'bg-amber-500/10',
+    Icon:  Eye,
+    title: 'SHAP Explainability',
+    desc:  'Per-prediction waterfall chart showing which features drove the grade decision. Natural language explanation generated for every truck.',
+    tag:   'Full audit trail',
+    color: 'violet',
   },
   {
-    icon: BarChart3,
-    title: 'Real-Time ROI Tracking',
-    desc: 'Grade-based INR revenue vs flat-rate benchmark. Seasonal projections across the Oct–Apr crushing window.',
-    color: 'text-blue-400',
-    bg: 'bg-blue-500/10',
+    Icon:  Cpu,
+    title: 'Industrial Ready',
+    desc:  'Jetson Orin Nano edge deployment. MQTT + OPC-UA integration. 47ms inference latency. Designed for real mill environments.',
+    tag:   '47ms · Edge',
+    color: 'amber',
   },
-  {
-    icon: Shield,
-    title: 'Drift & Sensor Monitoring',
-    desc: 'PSI-based concept drift detection and NIR sensor health checks with auto-alert escalation.',
-    color: 'text-violet-400',
-    bg: 'bg-violet-500/10',
-  },
-];
+] as const;
 
-const ACCURACY_ROWS = [
-  { label: 'CaneIQ AI',      mae: '±0.18%', latency: '47 ms',  grade: '94.2%', highlight: true  },
-  { label: 'Manual (lab)',   mae: '±1.50%', latency: '4–6 hr', grade: '78.0%', highlight: false },
-  { label: 'Legacy refract', mae: '±0.90%', latency: '15 min', grade: '83.0%', highlight: false },
-];
+type ColorKey = 'emerald' | 'violet' | 'amber';
+const COLOR_MAP: Record<ColorKey, { ring: string; bg: string; text: string; badge: string }> = {
+  emerald: { ring: 'ring-emerald-500/20', bg: 'bg-emerald-500/10', text: 'text-emerald-400', badge: 'bg-emerald-500/15 text-emerald-400' },
+  violet:  { ring: 'ring-violet-500/20',  bg: 'bg-violet-500/10',  text: 'text-violet-400',  badge: 'bg-violet-500/15 text-violet-400'  },
+  amber:   { ring: 'ring-amber-500/20',   bg: 'bg-amber-500/10',   text: 'text-amber-400',   badge: 'bg-amber-500/15 text-amber-400'   },
+};
 
 export default function LandingPage() {
-  return (
-    <main className="min-h-screen bg-[#0A0E1A] text-gray-100">
+  const router = useRouter();
 
-      {/* ── Top nav ───────────────────────────────────────────── */}
-      <nav className="flex items-center justify-between px-8 py-5 border-b border-gray-800/60">
-        <div className="flex items-center gap-2.5">
-          <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-emerald-500/10 ring-1 ring-emerald-500/30">
-            <CircuitBoard className="h-4.5 w-4.5 text-emerald-400" />
-          </div>
-          <span className="font-heading text-base font-bold text-white">CaneIQ</span>
-          <span className="ml-1 rounded-full bg-amber-500/20 px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wider text-amber-400 ring-1 ring-amber-500/30">
-            ISMA SugarNXT
+  // Redirect if already logged in
+  useEffect(() => {
+    const role = localStorage.getItem('caneiq_role');
+    if (role === 'operator' || role === 'manager' || role === 'finance') {
+      router.replace('/dashboard');
+    }
+  }, [router]);
+
+  return (
+    <div
+      className="min-h-screen bg-[#0A0E1A] text-white"
+      style={{
+        backgroundImage:
+          'repeating-linear-gradient(45deg, rgba(16,185,129,0.02) 0px, rgba(16,185,129,0.02) 1px, transparent 1px, transparent 24px)',
+      }}
+    >
+      {/* ── Nav ──────────────────────────────────────────────────────────── */}
+      <nav className="sticky top-0 z-10 flex items-center justify-between border-b border-white/5 bg-[#0A0E1A]/80 px-6 py-4 backdrop-blur-sm">
+        <div className="flex items-center gap-2">
+          <span className="font-heading text-xl font-extrabold text-white">CaneIQ</span>
+          <span className="rounded-full border border-amber-500/30 bg-amber-500/10 px-2.5 py-0.5 text-[10px] font-semibold text-amber-400">
+            ISMA SugarNXT 2025
           </span>
         </div>
-        <Link href="/dashboard" className="btn-primary text-sm">
-          Open Platform <ArrowRight className="h-3.5 w-3.5" />
+        <Link
+          href="/login"
+          className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-emerald-500"
+        >
+          View Demo
         </Link>
       </nav>
 
-      {/* ── Hero ──────────────────────────────────────────────── */}
-      <section className="relative mx-auto max-w-5xl px-8 py-24 text-center">
-        {/* glow */}
-        <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_70%_40%_at_50%_0%,rgba(16,185,129,0.12)_0%,transparent_60%)]" />
-
-        <div className="relative">
-          <span className="mb-6 inline-block rounded-full border border-emerald-500/30 bg-emerald-500/10 px-4 py-1.5 text-xs font-semibold text-emerald-400 tracking-wide">
-            Phase 4 · Enterprise Design System
-          </span>
-
-          <h1 className="font-heading text-6xl font-extrabold leading-[1.08] tracking-tight text-white mb-6">
-            AI Cane Grading<br />
-            <span className="text-gradient">at Mill Scale</span>
+      {/* ── Hero ─────────────────────────────────────────────────────────── */}
+      <section className="relative flex flex-col items-center justify-center overflow-hidden px-6 py-24 text-center">
+        <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_70%_50%_at_50%_50%,rgba(16,185,129,0.07)_0%,transparent_70%)]" />
+        <motion.div
+          initial={{ opacity: 0, y: 24 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.6, ease: [0.16, 1, 0.3, 1] }}
+          className="relative"
+        >
+          <h1 className="font-heading text-7xl font-extrabold tracking-tight text-white sm:text-8xl">
+            CaneIQ
           </h1>
-
-          <p className="mx-auto max-w-2xl text-lg text-gray-400 leading-relaxed mb-8">
-            Replace manual refractometer checks with an NIR + camera + brix ensemble model.
-            Grade 120 trucks/day with <span className="text-emerald-400 font-semibold">±0.18% Pol accuracy</span> and full SHAP explainability.
+          <p className="mx-auto mt-4 max-w-xl font-heading text-xl text-gray-400 sm:text-2xl">
+            Precision AI for Sugarcane Grading
           </p>
-
-          <div className="flex items-center justify-center gap-4 mb-16">
-            <Link href="/dashboard?demo=true" className="btn-primary px-6 py-3 text-sm">
+          <div className="mt-6 flex flex-wrap justify-center gap-x-6 gap-y-1 font-mono text-sm text-emerald-400">
+            <span>±0.18% Pol% accuracy</span>
+            <span className="text-gray-700">·</span>
+            <span>47ms inference</span>
+            <span className="text-gray-700">·</span>
+            <span>SHAP explainable</span>
+          </div>
+          <div className="mt-8 flex flex-col items-center justify-center gap-3 sm:flex-row">
+            <Link
+              href="/login?role=manager"
+              className="flex items-center gap-2 rounded-xl bg-emerald-600 px-7 py-3.5 text-base font-semibold text-white shadow-[0_0_20px_rgba(16,185,129,0.35)] transition-all hover:bg-emerald-500 hover:shadow-[0_0_28px_rgba(16,185,129,0.5)]"
+            >
               View Live Demo <ArrowRight className="h-4 w-4" />
             </Link>
-            <a
-              href="http://localhost:8000/docs"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="btn-secondary px-6 py-3 text-sm"
+            <Link
+              href="/login"
+              className="rounded-xl border border-white/10 bg-white/5 px-7 py-3.5 text-base font-semibold text-gray-300 transition-colors hover:border-white/20 hover:text-white"
             >
-              API Docs
-            </a>
+              Sign In
+            </Link>
           </div>
+        </motion.div>
+      </section>
 
-          {/* Stat strip */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 max-w-3xl mx-auto">
-            {[
-              { value: '±0.18%',  label: 'Pol MAE'         },
-              { value: '47 ms',   label: 'Inference'        },
-              { value: '5 / 5',   label: 'Causal tests'     },
-              { value: '₹2,700+', label: '/tonne premium'   },
-            ].map(({ value, label }) => (
-              <div key={label} className="card py-4 text-center">
-                <div className="font-mono text-2xl font-semibold text-emerald-400">{value}</div>
-                <div className="mt-1 text-xs text-gray-500">{label}</div>
-              </div>
-            ))}
-          </div>
+      {/* ── Feature cards ────────────────────────────────────────────────── */}
+      <section className="mx-auto max-w-5xl px-6 pb-20">
+        <div className="grid grid-cols-1 gap-5 sm:grid-cols-3">
+          {FEATURES.map(({ Icon, title, desc, tag, color }, i) => {
+            const c = COLOR_MAP[color];
+            return (
+              <motion.div
+                key={title}
+                initial={{ opacity: 0, y: 20 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ delay: 0.15 + i * 0.08, duration: 0.5, ease: [0.16, 1, 0.3, 1] }}
+                className={`rounded-2xl border border-white/8 bg-white/3 p-6 ring-1 ${c.ring}`}
+              >
+                <div className={`mb-4 flex h-11 w-11 items-center justify-center rounded-xl ring-1 ${c.bg} ${c.ring}`}>
+                  <Icon className={`h-5 w-5 ${c.text}`} />
+                </div>
+                <h3 className="mb-2 font-heading text-base font-bold text-white">{title}</h3>
+                <p className="mb-4 text-sm leading-relaxed text-gray-500">{desc}</p>
+                <span className={`rounded-full px-2.5 py-1 text-[10px] font-semibold ${c.badge}`}>{tag}</span>
+              </motion.div>
+            );
+          })}
         </div>
       </section>
 
-      {/* ── Features ──────────────────────────────────────────── */}
-      <section className="mx-auto max-w-5xl px-8 pb-20">
-        <h2 className="font-heading text-center text-2xl font-bold text-white mb-10">
-          Everything a sugar mill needs
-        </h2>
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
-          {FEATURES.map(({ icon: Icon, title, desc, color, bg }) => (
-            <div key={title} className="metric-card flex gap-4">
-              <div className={`mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-lg ${bg} ring-1 ring-white/5`}>
-                <Icon className={`h-5 w-5 ${color}`} />
-              </div>
-              <div>
-                <h3 className="font-semibold text-white mb-1">{title}</h3>
-                <p className="text-sm text-gray-400 leading-relaxed">{desc}</p>
-              </div>
+      {/* ── Accuracy comparison ───────────────────────────────────────────── */}
+      <section className="mx-auto max-w-4xl px-6 pb-20">
+        <div className="grid grid-cols-1 items-center gap-4 sm:grid-cols-[1fr_auto_1fr]">
+          {/* Manual */}
+          <div className="rounded-2xl border border-red-500/20 bg-red-500/5 p-6 text-center">
+            <p className="mb-3 font-heading text-sm font-semibold uppercase tracking-wider text-red-400">
+              Manual Estimation
+            </p>
+            <p className="font-mono text-3xl font-bold text-red-400">±1.5%</p>
+            <p className="mt-1 text-xs text-gray-600">Pol% error</p>
+            <div className="mt-4 space-y-1 text-left text-xs text-gray-600">
+              <p>✗ No audit trail</p>
+              <p>✗ Operator-dependent</p>
+              <p>✗ Slow (~5 min/truck)</p>
             </div>
-          ))}
+          </div>
+
+          {/* Delta */}
+          <div className="flex flex-col items-center gap-2 px-4">
+            <div className="rounded-full border border-emerald-500/25 bg-emerald-500/15 px-4 py-2 text-center">
+              <p className="font-heading text-lg font-extrabold text-emerald-400">8.3×</p>
+              <p className="text-[10px] text-emerald-600">more accurate</p>
+            </div>
+          </div>
+
+          {/* CaneIQ */}
+          <div className="rounded-2xl border border-emerald-500/20 bg-emerald-500/5 p-6 text-center">
+            <p className="mb-3 font-heading text-sm font-semibold uppercase tracking-wider text-emerald-400">
+              CaneIQ AI
+            </p>
+            <p className="font-mono text-3xl font-bold text-emerald-400">±0.18%</p>
+            <p className="mt-1 text-xs text-gray-600">Pol% error</p>
+            <div className="mt-4 space-y-1 text-left text-xs text-gray-600">
+              <p>✓ Full SHAP audit trail</p>
+              <p>✓ 3-model ensemble</p>
+              <p>✓ 47ms / truck</p>
+            </div>
+          </div>
         </div>
       </section>
 
-      {/* ── Accuracy comparison ───────────────────────────────── */}
-      <section className="mx-auto max-w-4xl px-8 pb-24">
-        <h2 className="font-heading text-center text-2xl font-bold text-white mb-8">
-          Accuracy benchmark
-        </h2>
-        <div className="card overflow-hidden p-0">
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="border-b border-gray-800 text-left text-xs uppercase tracking-wider text-gray-500">
-                <th className="px-5 py-3">Method</th>
-                <th className="px-5 py-3">Pol MAE</th>
-                <th className="px-5 py-3">Turnaround</th>
-                <th className="px-5 py-3">Grade Accuracy</th>
-              </tr>
-            </thead>
-            <tbody>
-              {ACCURACY_ROWS.map(({ label, mae, latency, grade, highlight }) => (
-                <tr
-                  key={label}
-                  className={`border-b border-gray-800 last:border-0 ${highlight ? 'bg-emerald-950/30' : ''}`}
-                >
-                  <td className={`px-5 py-3.5 font-medium ${highlight ? 'text-emerald-400' : 'text-gray-300'}`}>
-                    {label}
-                  </td>
-                  <td className="font-mono px-5 py-3.5 text-gray-200">{mae}</td>
-                  <td className="font-mono px-5 py-3.5 text-gray-200">{latency}</td>
-                  <td className="font-mono px-5 py-3.5 text-gray-200">{grade}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+      {/* ── Architecture diagram ──────────────────────────────────────────── */}
+      <section className="mx-auto max-w-3xl px-6 pb-20">
+        <p className="mb-8 text-center font-heading text-sm uppercase tracking-widest text-gray-600">
+          System Architecture
+        </p>
+        <div className="rounded-2xl border border-white/8 bg-white/3 p-8">
+          <ArchDiagram />
         </div>
       </section>
 
-      {/* ── Footer ─────────────────────────────────────────────── */}
-      <footer className="border-t border-gray-800 px-8 py-6 text-center text-xs text-gray-600">
-        CaneIQ · ISMA SugarNXT · Built with Next.js 14 + FastAPI + CaneIQEnsemble ML
+      {/* ── Footer ───────────────────────────────────────────────────────── */}
+      <footer className="border-t border-white/5 py-6 text-center text-xs text-gray-700">
+        Built for ISMA SugarNXT 2025 · CaneIQ Team · v1.0.0
       </footer>
-    </main>
+    </div>
   );
 }

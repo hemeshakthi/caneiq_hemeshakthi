@@ -157,10 +157,11 @@ async def internal_exception_handler(request: Request, exc: Any) -> JSONResponse
 
 
 # Routers
-from app.routers import grading, analytics, roi, alerts, health  # noqa: E402
+from app.routers import grading, analytics, roi, alerts, health, demo  # noqa: E402
 
 app.include_router(grading.router,   prefix="/api/v1/grading",   tags=["Grading"])
 app.include_router(analytics.router, prefix="/api/v1/analytics", tags=["Analytics"])
 app.include_router(roi.router,       prefix="/api/v1/roi",       tags=["ROI"])
 app.include_router(alerts.router,    prefix="/api/v1/alerts",    tags=["Alerts"])
+app.include_router(demo.router,      prefix="/api/v1/demo",      tags=["Demo"])
 app.include_router(health.router,                                 tags=["Health"])

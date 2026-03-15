@@ -7,6 +7,8 @@ import { Toaster } from 'react-hot-toast';
 import Sidebar from './Sidebar';
 import Header from './Header';
 import { useCaneIQStore } from '@/store';
+import DemoController from '@/components/ui/DemoController';
+import DemoWalkthrough from '@/components/ui/DemoWalkthrough';
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -18,14 +20,24 @@ const queryClient = new QueryClient({
 });
 
 function ShellInner({ children }: { children: React.ReactNode }) {
-  const searchParams = useSearchParams();
-  const setDemoMode  = useCaneIQStore((s) => s.setDemoMode);
+  const searchParams  = useSearchParams();
+  const setDemoMode   = useCaneIQStore((s) => s.setDemoMode);
+  const setUserRole   = useCaneIQStore((s) => s.setUserRole);
 
+  // Activate demo mode from ?demo=true query param
   useEffect(() => {
     if (searchParams.get('demo') === 'true') {
       setDemoMode(true);
     }
   }, [searchParams, setDemoMode]);
+
+  // Restore role from localStorage on every mount
+  useEffect(() => {
+    const stored = localStorage.getItem('caneiq_role');
+    if (stored === 'operator' || stored === 'manager' || stored === 'finance') {
+      setUserRole(stored);
+    }
+  }, [setUserRole]);
 
   return (
     <div className="flex min-h-screen bg-[#0A0E1A]">
@@ -40,6 +52,10 @@ function ShellInner({ children }: { children: React.ReactNode }) {
           </div>
         </main>
       </div>
+
+      {/* Floating overlays — always rendered inside the shell */}
+      <DemoController />
+      <DemoWalkthrough />
     </div>
   );
 }

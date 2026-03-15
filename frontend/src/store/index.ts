@@ -9,12 +9,15 @@ interface CaneIQStore {
   unreadAlerts: number;
   isDemoMode: boolean;
   userRole: 'operator' | 'manager' | 'finance';
+  tourActive: boolean;
   setActiveTruck: (truck: GradingResult | null) => void;
   setStreamConnected: (v: boolean) => void;
   setUnreadAlerts: (n: number) => void;
   incrementUnreadAlerts: () => void;
   setDemoMode: (v: boolean) => void;
   setUserRole: (role: 'operator' | 'manager' | 'finance') => void;
+  startTour: () => void;
+  stopTour: () => void;
 }
 
 export const useCaneIQStore = create<CaneIQStore>()((set) => ({
@@ -23,12 +26,15 @@ export const useCaneIQStore = create<CaneIQStore>()((set) => ({
   unreadAlerts: 0,
   isDemoMode: false,
   userRole: 'operator',
+  tourActive: false,
   setActiveTruck: (truck) => set({ activeTruck: truck }),
   setStreamConnected: (v) => set({ streamConnected: v }),
   setUnreadAlerts: (n) => set({ unreadAlerts: n }),
   incrementUnreadAlerts: () => set((s) => ({ unreadAlerts: s.unreadAlerts + 1 })),
   setDemoMode: (v) => set({ isDemoMode: v }),
   setUserRole: (role) => set({ userRole: role }),
+  startTour: () => set({ tourActive: true }),
+  stopTour: () => set({ tourActive: false }),
 }));
 
 // ── Grading history store ─────────────────────────────────────────────────────

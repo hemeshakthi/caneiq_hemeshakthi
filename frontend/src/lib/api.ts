@@ -173,6 +173,15 @@ export const healthApi = {
     client.get<HealthStatus>('/health').then((r) => r.data),
 };
 
+// ── Demo API ──────────────────────────────────────────────────────────────────
+export const demoApi = {
+  reset: (): Promise<{ status: string; sessions_created: number }> =>
+    client.post('/api/v1/demo/reset').then((r) => r.data),
+
+  triggerDrift: (): Promise<{ status: string; alert_id: string }> =>
+    client.post('/api/v1/demo/trigger-drift').then((r) => r.data),
+};
+
 // ── SSE truck stream ──────────────────────────────────────────────────────────
 export function connectTruckStream(
   onMessage: (data: GradingResult) => void,

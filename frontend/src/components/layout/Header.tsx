@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { usePathname } from 'next/navigation';
-import { Bell, Plus, Search } from 'lucide-react';
+import { Bell, Compass, Plus, Search } from 'lucide-react';
 import { useCaneIQStore } from '@/store';
 import { gradingApi } from '@/lib/api';
 import toast from 'react-hot-toast';
@@ -24,6 +24,7 @@ export default function Header() {
   const unreadAlerts    = useCaneIQStore((s) => s.unreadAlerts);
   const setActiveTruck  = useCaneIQStore((s) => s.setActiveTruck);
   const isDemoMode      = useCaneIQStore((s) => s.isDemoMode);
+  const startTour       = useCaneIQStore((s) => s.startTour);
 
   // DM Mono clock — updates every second
   useEffect(() => {
@@ -93,6 +94,18 @@ export default function Header() {
           <Plus className="h-3.5 w-3.5" />
           {loading ? 'Grading…' : 'New Grading'}
         </button>
+
+        {/* Take a Tour */}
+        {isDemoMode && (
+          <button
+            onClick={startTour}
+            title="Take a guided tour"
+            className="btn-ghost h-8 px-2.5 text-xs gap-1.5 text-amber-400 border border-amber-500/30 hover:bg-amber-500/10"
+          >
+            <Compass className="h-3.5 w-3.5" />
+            <span className="hidden sm:inline">Tour</span>
+          </button>
+        )}
 
         {/* Bell */}
         <button className="relative btn-ghost h-8 w-8 justify-center p-0">
