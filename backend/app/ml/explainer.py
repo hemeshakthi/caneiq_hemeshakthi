@@ -167,11 +167,8 @@ class CaneIQExplainer:
             self._feature_names = ensemble.xgb_model.feature_names
             self._scaler        = ensemble.xgb_model.scaler
             self._fe            = ensemble._fe
-            logger.info(
-                "SHAP TreeExplainer initialised",
-                base_value=round(self._base_value, 3),
-                n_features=len(self._feature_names),
-            )
+            logger.info("SHAP TreeExplainer initialised base_value=%.3f n_features=%d",
+                        self._base_value, len(self._feature_names))
         except ImportError:
             raise RuntimeError("shap package not installed. Run: pip install shap")
         except Exception as exc:
@@ -264,7 +261,7 @@ class CaneIQExplainer:
             )
 
         except Exception as exc:
-            logger.warning("SHAP computation failed — using fallback", error=str(exc))
+            logger.warning("SHAP computation failed — using fallback: %s", str(exc))
             return self._fallback_explanation(reading, prediction)
 
     def _fallback_explanation(self, reading, prediction) -> ExplanationResult:

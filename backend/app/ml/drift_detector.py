@@ -197,7 +197,7 @@ class DriftDetector:
     def set_reference_df(self, df: pd.DataFrame) -> None:
         """Store the training/reference DataFrame for future comparisons."""
         self._reference = df.copy()
-        logger.info("Drift reference set", n_rows=len(df))
+        logger.info("Drift reference set n_rows=%d", len(df))
 
     def monitor_feature_drift(
         self,
@@ -257,13 +257,8 @@ class DriftDetector:
             severity = "none"
             action = "✓ No significant drift detected. Continue normal operation."
 
-        logger.info(
-            "Drift report generated",
-            overall_psi=overall_score,
-            drift_detected=drift_detected,
-            severity=severity,
-            n_affected=len(affected),
-        )
+        logger.info("Drift report psi=%.4f detected=%s severity=%s n_affected=%d",
+                    overall_score, drift_detected, severity, len(affected))
 
         return DriftReport(
             timestamp=datetime.utcnow(),
@@ -346,13 +341,8 @@ class DriftDetector:
         if nir_health == "degraded" and camera_health == "degraded":
             overall = "critical"
 
-        logger.info(
-            "Sensor health check",
-            nir=nir_health,
-            camera=camera_health,
-            overall=overall,
-            n_warnings=len(warnings),
-        )
+        logger.info("Sensor health nir=%s camera=%s overall=%s warnings=%d",
+                    nir_health, camera_health, overall, len(warnings))
 
         return SensorHealthReport(
             nir_health=nir_health,

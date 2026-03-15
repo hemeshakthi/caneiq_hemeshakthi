@@ -256,7 +256,7 @@ class StackingMetaLearner:
             "ridge": round(float(imps[1] / total), 4),
             "image": round(float(imps[2] / total), 4),
         }
-        logger.info("Meta-learner modality weights", weights=self._modality_weights)
+        logger.info("Meta-learner modality weights: %s", self._modality_weights)
 
     def predict(
         self,
@@ -314,7 +314,7 @@ class CaneIQEnsemble:
         TrainingReport with all metrics and top-10 feature importances
         """
         t_start = time.perf_counter()
-        logger.info("Starting CaneIQ ensemble training", n_readings=len(readings))
+        logger.info("Starting CaneIQ ensemble training n_readings=%d", len(readings))
 
         # ── 1. Feature extraction ─────────────────────────────────────────────
         bundles = [self._fe.process_reading(r) for r in readings]
@@ -411,12 +411,7 @@ class CaneIQEnsemble:
             "Increase n_samples or fix feature engineering."
         )
         if mae > 0.25:
-            logger.warning(
-                "MAE above target",
-                mae=round(mae, 4),
-                target=0.25,
-                suggestion="Increase --samples to ≥8000 for production use",
-            )
+            logger.warning("MAE above target: %.4f > 0.25 — increase --samples for production", mae)
 
         # Top-10 feature importances
         all_importances = self.xgb_model.get_feature_importance()
@@ -435,13 +430,8 @@ class CaneIQEnsemble:
             training_time_seconds=round(training_time, 2),
             feature_importance_top10=top10,
         )
-        logger.info(
-            "Training complete",
-            mae=report.mae,
-            rmse=report.rmse,
-            r2=report.r2,
-            cv_mae=f"{cv_mae_mean:.4f}±{cv_mae_std:.4f}",
-        )
+        logger.info("Training complete MAE=%.4f RMSE=%.4f R2=%.4f CV=%.4f±%.4f",
+                    report.mae, report.rmse, report.r2, cv_mae_mean, cv_mae_std)
         return report
 
     # ── Inference ─────────────────────────────────────────────────────────────
@@ -517,7 +507,7 @@ class CaneIQEnsemble:
             "version":          self.version,
         }
         joblib.dump(payload, path / "ensemble_meta.pkl", compress=3)
-        logger.info("Ensemble saved", path=str(path / "ensemble_meta.pkl"))
+        logger.info("Ensemble saved to %s", str(path / "ensemble_meta.pkl"))
 
     def load(self, path: str | Path) -> None:
         """Deserialise and restore all models from disk."""
@@ -530,7 +520,7 @@ class CaneIQEnsemble:
         self._residuals_std  = payload["residuals_std"]
         self.version         = payload.get("version", MODEL_VERSION)
         self._is_trained     = True
-        logger.info("Ensemble loaded", version=self.version, path=str(path))
+        logger.info("Ensemble loaded version=%s path=%s", self.version, str(path))
 
     def load_or_train(self, path: str | Path, n_samples: int = 6000) -> None:
         """Load from disk if available; otherwise train from scratch."""

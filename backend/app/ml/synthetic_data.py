@@ -373,14 +373,8 @@ class SyntheticCaneDataGenerator:
         for g in grades:
             grade_counts[g] = grade_counts.get(g, 0) + 1
 
-        logger.info(
-            "Batch generated",
-            n=n,
-            pol_mean=round(float(np.mean(pols)), 3),
-            pol_std=round(float(np.std(pols)), 3),
-            grade_distribution=grade_counts,
-            drifted=self._is_drifted,
-        )
+        logger.info("Batch generated n=%d pol_mean=%.3f pol_std=%.3f drifted=%s",
+                    n, float(np.mean(pols)), float(np.std(pols)), self._is_drifted)
         return readings
 
     def generate_historical(
@@ -405,12 +399,8 @@ class SyntheticCaneDataGenerator:
                 reading.timestamp = ts
                 readings.append(reading)
 
-        logger.info(
-            "Historical dataset generated",
-            days=days,
-            trucks_per_day=trucks_per_day,
-            total_readings=len(readings),
-        )
+        logger.info("Historical dataset generated days=%d trucks_per_day=%d total=%d",
+                    days, trucks_per_day, len(readings))
         return readings
 
     async def stream_readings(

@@ -1,108 +1,178 @@
-"""Alerts router — system alert management."""
+"""Alerts router — system alert management and drift-check trigger."""
+from __future__ import annotations
+
 import uuid
+from datetime import datetime, timedelta, timezone
+from typing import Any, Optional
 
 import structlog
-from fastapi import APIRouter, Depends, HTTPException, Query
-from sqlalchemy import select, desc, func
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
+from sqlalchemy import desc, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.database import Alert, get_db
-from app.models.schemas import AlertCreate, AlertList, AlertResponse
+from app.models.database import Alert, DriftReport, GradingSession, get_db
+from app.models.schemas import AlertAcknowledgeRequest, AlertOut, DriftReportOut
 
 logger = structlog.get_logger(__name__)
 router = APIRouter()
 
 
-@router.get("/", response_model=AlertList, summary="List all alerts")
+def _alert_to_out(a: Alert) -> AlertOut:
+    return AlertOut(
+        id             = str(a.id),
+        timestamp      = a.timestamp.isoformat() if a.timestamp else "",
+        alert_type     = a.alert_type,
+        severity       = a.severity,
+        message        = a.message,
+        truck_id       = a.truck_id,
+        acknowledged   = a.acknowledged,
+        acknowledged_by= a.acknowledged_by,
+        acknowledged_at= a.acknowledged_at.isoformat() if a.acknowledged_at else None,
+    )
+
+
+# ── GET / ─────────────────────────────────────────────────────────────────────
+@router.get("/", response_model=list[AlertOut], summary="List alerts")
 async def list_alerts(
-    page: int = Query(default=1, ge=1),
-    page_size: int = Query(default=20, ge=1, le=100),
-    severity: str | None = Query(default=None, pattern="^(LOW|MEDIUM|HIGH|CRITICAL)$"),
-    is_resolved: bool | None = Query(default=None),
+    acknowledged: Optional[bool] = Query(default=None, description="Filter by acknowledged status"),
+    severity:     Optional[str]  = Query(default=None),
     db: AsyncSession = Depends(get_db),
-) -> AlertList:
-    """Paginated, filterable alert log."""
-    query = select(Alert).order_by(desc(Alert.created_at))
-
+) -> list[AlertOut]:
+    q = select(Alert).order_by(desc(Alert.timestamp))
+    if acknowledged is not None:
+        q = q.where(Alert.acknowledged == acknowledged)
     if severity:
-        query = query.where(Alert.severity == severity)
-    if is_resolved is not None:
-        query = query.where(Alert.is_resolved == is_resolved)
-
-    count_result = await db.execute(select(func.count()).select_from(query.subquery()))
-    total = count_result.scalar_one()
-
-    query = query.offset((page - 1) * page_size).limit(page_size)
-    result = await db.execute(query)
-    alerts = result.scalars().all()
-
-    return AlertList(total=total, alerts=alerts)
+        q = q.where(Alert.severity == severity)
+    rows = (await db.execute(q)).scalars().all()
+    return [_alert_to_out(a) for a in rows]
 
 
-@router.post("/", response_model=AlertResponse, status_code=201, summary="Create alert")
-async def create_alert(
-    payload: AlertCreate,
-    db: AsyncSession = Depends(get_db),
-) -> AlertResponse:
-    """Manually create an alert (typically called by ML services)."""
-    alert = Alert(**payload.model_dump())
-    db.add(alert)
-    await db.flush()
-    await db.refresh(alert)
-    logger.info("Alert created", id=str(alert.id), severity=alert.severity, type=alert.alert_type)
-    return alert
-
-
-@router.patch("/{alert_id}/resolve", response_model=AlertResponse, summary="Resolve an alert")
-async def resolve_alert(
+# ── POST /{id}/acknowledge ────────────────────────────────────────────────────
+@router.post("/{alert_id}/acknowledge", response_model=AlertOut, summary="Acknowledge an alert")
+async def acknowledge_alert(
     alert_id: str,
+    body: AlertAcknowledgeRequest,
     db: AsyncSession = Depends(get_db),
-) -> AlertResponse:
-    """Mark an alert as resolved."""
-    from datetime import datetime
-
+) -> AlertOut:
     try:
         aid = uuid.UUID(alert_id)
     except ValueError:
-        raise HTTPException(status_code=400, detail="Invalid alert ID")
+        raise HTTPException(status_code=422, detail="Invalid alert_id UUID")
 
-    result = await db.execute(select(Alert).where(Alert.id == aid))
-    alert = result.scalar_one_or_none()
-
-    if not alert:
+    alert = await db.get(Alert, aid)
+    if alert is None:
         raise HTTPException(status_code=404, detail="Alert not found")
 
-    if alert.is_resolved:
-        raise HTTPException(status_code=409, detail="Alert already resolved")
-
-    alert.is_resolved = True
-    alert.resolved_at = datetime.utcnow()
+    alert.acknowledged    = True
+    alert.acknowledged_at = datetime.now(timezone.utc)
+    alert.acknowledged_by = body.acknowledged_by
     await db.flush()
-    await db.refresh(alert)
-
-    logger.info("Alert resolved", id=str(alert.id))
-    return alert
+    return _alert_to_out(alert)
 
 
-@router.get("/stats", summary="Alert statistics")
-async def get_alert_stats(db: AsyncSession = Depends(get_db)):
-    """Return alert counts by severity and resolution status."""
-    result = await db.execute(
-        select(Alert.severity, Alert.is_resolved, func.count(Alert.id).label("cnt"))
-        .group_by(Alert.severity, Alert.is_resolved)
+# ── GET /history ──────────────────────────────────────────────────────────────
+@router.get("/history", response_model=list[AlertOut], summary="Alert history for last N days")
+async def alert_history(
+    days: int = Query(default=7, ge=1, le=90),
+    db: AsyncSession = Depends(get_db),
+) -> list[AlertOut]:
+    cutoff = datetime.now(timezone.utc) - timedelta(days=days)
+    q = (
+        select(Alert)
+        .where(Alert.timestamp >= cutoff)
+        .order_by(desc(Alert.timestamp))
     )
-    rows = result.all()
+    rows = (await db.execute(q)).scalars().all()
+    return [_alert_to_out(a) for a in rows]
 
-    stats = {"total": 0, "unresolved": 0, "by_severity": {}}
-    for severity, is_resolved, cnt in rows:
-        stats["total"] += cnt
-        if not is_resolved:
-            stats["unresolved"] += cnt
-        key = severity.lower()
-        if key not in stats["by_severity"]:
-            stats["by_severity"][key] = {"total": 0, "unresolved": 0}
-        stats["by_severity"][key]["total"] += cnt
-        if not is_resolved:
-            stats["by_severity"][key]["unresolved"] += cnt
 
-    return stats
+# ── POST /trigger-drift-check ─────────────────────────────────────────────────
+@router.post("/trigger-drift-check", response_model=DriftReportOut, summary="Force drift detection run")
+async def trigger_drift_check(
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+) -> DriftReportOut:
+    """Run drift detection on the last 200 grading sessions."""
+    import pandas as pd
+    from app.ml.drift_detector import DriftDetector
+
+    q = (
+        select(GradingSession)
+        .order_by(desc(GradingSession.timestamp))
+        .limit(200)
+    )
+    rows = (await db.execute(q)).scalars().all()
+
+    if len(rows) < 20:
+        return DriftReportOut(
+            id="none", timestamp=datetime.now(timezone.utc).isoformat(),
+            overall_drift_score=0.0, drift_detected=False, severity="none",
+            affected_features=[], recommended_action="Insufficient data for drift check (need ≥20 sessions)",
+            psi_scores={},
+        )
+
+    # Build feature DataFrame from sessions
+    records = []
+    for r in rows:
+        records.append({
+            "pol_pct":              r.pol_pct,
+            "moisture_proxy":       r.moisture_proxy or 72.0,
+            "harvest_age_normalized": ((r.harvest_age_days or 310) - 310) / 60,
+        })
+    current_df  = pd.DataFrame(records[:100])
+    baseline_df = pd.DataFrame(records[100:])
+
+    detector = getattr(request.app.state, "drift_detector", DriftDetector())
+    if len(baseline_df) >= 10:
+        detector.set_reference_df(baseline_df)
+    else:
+        baseline_df = current_df
+
+    try:
+        report = detector.monitor_feature_drift(baseline_df, current_df)
+    except Exception as exc:
+        logger.warning("Drift detection failed", error=str(exc))
+        return DriftReportOut(
+            id="error", timestamp=datetime.now(timezone.utc).isoformat(),
+            overall_drift_score=0.0, drift_detected=False, severity="none",
+            affected_features=[], recommended_action=f"Drift check failed: {exc}",
+            psi_scores={},
+        )
+
+    # Persist drift report
+    drift_row = DriftReport(
+        overall_drift_score = report.overall_drift_score,
+        drift_detected      = report.drift_detected,
+        psi_scores          = report.psi_scores,
+        ks_results          = {k: {"statistic": v.statistic, "p_value": v.p_value, "drift_detected": v.drift_detected}
+                               for k, v in {r.feature: r for r in report.ks_results}.items()},
+        affected_features   = report.affected_features,
+        severity            = report.severity,
+        recommended_action  = report.recommended_action,
+    )
+    db.add(drift_row)
+
+    # Create alert if drift detected
+    if report.drift_detected:
+        alert = Alert(
+            alert_type = "DRIFT",
+            severity   = "CRITICAL" if report.severity == "critical" else "WARNING",
+            message    = f"Data drift detected (score={report.overall_drift_score:.3f}). "
+                         f"Affected: {', '.join(report.affected_features)}. "
+                         f"Action: {report.recommended_action}",
+        )
+        db.add(alert)
+        logger.warning("Drift alert created", score=report.overall_drift_score, severity=report.severity)
+
+    await db.flush()
+
+    return DriftReportOut(
+        id                  = str(drift_row.id),
+        timestamp           = datetime.now(timezone.utc).isoformat(),
+        overall_drift_score = report.overall_drift_score,
+        drift_detected      = report.drift_detected,
+        severity            = report.severity,
+        affected_features   = report.affected_features,
+        recommended_action  = report.recommended_action,
+        psi_scores          = report.psi_scores,
+    )

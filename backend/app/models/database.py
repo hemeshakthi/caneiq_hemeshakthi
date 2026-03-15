@@ -1,43 +1,143 @@
-"""SQLAlchemy 2.0 async database models for CaneIQ."""
+"""SQLAlchemy 2.0 async ORM models for CaneIQ."""
+from __future__ import annotations
+
 import uuid
 from datetime import datetime
-from typing import Optional
+from typing import Any, AsyncGenerator, Optional
 
 from sqlalchemy import (
-    Boolean,
-    DateTime,
-    Float,
-    ForeignKey,
-    Integer,
-    String,
-    Text,
-    JSON,
-    func,
+    Boolean, DateTime, Float, ForeignKey, Integer,
+    JSON, String, Text, Uuid, func,
 )
-from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 from app.config import settings
 
+# ── Engine & session factory ──────────────────────────────────────────────────
+_is_sqlite = settings.database_url.startswith("sqlite")
+_engine_kwargs: dict = {"echo": settings.debug}
+if not _is_sqlite:
+    _engine_kwargs.update({"pool_size": 10, "max_overflow": 20, "pool_pre_ping": True})
 
-# ── Engine & Session ─────────────────────────────────────────────────────────
-engine = create_async_engine(
-    settings.database_url,
-    echo=settings.debug,
-    pool_size=10,
-    max_overflow=20,
-    pool_pre_ping=True,
-)
+engine = create_async_engine(settings.database_url, **_engine_kwargs)
 
 AsyncSessionLocal = async_sessionmaker(
-    engine,
+    bind=engine,
     class_=AsyncSession,
     expire_on_commit=False,
+    autocommit=False,
+    autoflush=False,
 )
 
 
-async def get_db() -> AsyncSession:
+class Base(DeclarativeBase):
+    pass
+
+
+# ── Tables ────────────────────────────────────────────────────────────────────
+
+class Truck(Base):
+    __tablename__ = "trucks"
+
+    truck_id:       Mapped[str]      = mapped_column(String(64),  primary_key=True)
+    vehicle_number: Mapped[str]      = mapped_column(String(64),  nullable=False)
+    driver_name:    Mapped[str]      = mapped_column(String(128), nullable=False)
+    farm_id:        Mapped[str]      = mapped_column(String(64),  nullable=False)
+    variety_code:   Mapped[str]      = mapped_column(String(64),  nullable=False, default="CO-86032")
+    field_zone:     Mapped[str]      = mapped_column(String(32),  nullable=False, default="Zone-C")
+    created_at:     Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+
+    sessions: Mapped[list[GradingSession]] = relationship(
+        "GradingSession", back_populates="truck_rel", lazy="select"
+    )
+
+
+class GradingSession(Base):
+    __tablename__ = "grading_sessions"
+
+    id:             Mapped[uuid.UUID]    = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    truck_id:       Mapped[Optional[str]] = mapped_column(String(64), ForeignKey("trucks.truck_id", ondelete="SET NULL"), nullable=True, index=True)
+    timestamp:      Mapped[datetime]     = mapped_column(DateTime, server_default=func.now(), index=True)
+    pol_pct:        Mapped[float]        = mapped_column(Float, nullable=False)
+    confidence:     Mapped[float]        = mapped_column(Float, nullable=False)
+    grade:          Mapped[str]          = mapped_column(String(32), nullable=False, index=True)
+    uncertainty_lower:   Mapped[float]   = mapped_column(Float, nullable=False, default=0.0)
+    uncertainty_upper:   Mapped[float]   = mapped_column(Float, nullable=False, default=0.0)
+    cnn_prediction:      Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    xgb_prediction:      Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    baseline_prediction: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    modality_weights:    Mapped[Optional[Any]]   = mapped_column(JSON, nullable=True)
+    shap_values:         Mapped[Optional[Any]]   = mapped_column(JSON, nullable=True)
+    natural_language_explanation: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    inference_latency_ms:  Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    moisture_proxy:        Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    truck_weight_tonnes:   Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    variety_code:          Mapped[Optional[str]]   = mapped_column(String(64), nullable=True)
+    field_zone:            Mapped[Optional[str]]   = mapped_column(String(32), nullable=True)
+    harvest_age_days:      Mapped[Optional[int]]   = mapped_column(Integer, nullable=True)
+    sensor_health_status:  Mapped[Optional[str]]   = mapped_column(String(32), nullable=True, default="OK")
+
+    truck_rel: Mapped[Optional[Truck]] = relationship("Truck", back_populates="sessions")
+
+
+class DriftReport(Base):
+    __tablename__ = "drift_reports"
+
+    id:                  Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    timestamp:           Mapped[datetime]  = mapped_column(DateTime, server_default=func.now())
+    psi_scores:          Mapped[Optional[Any]] = mapped_column(JSON, nullable=True)
+    ks_results:          Mapped[Optional[Any]] = mapped_column(JSON, nullable=True)
+    overall_drift_score: Mapped[float]     = mapped_column(Float, nullable=False, default=0.0)
+    drift_detected:      Mapped[bool]      = mapped_column(Boolean, nullable=False, default=False)
+    affected_features:   Mapped[Optional[Any]] = mapped_column(JSON, nullable=True)
+    severity:            Mapped[str]       = mapped_column(String(32), nullable=False, default="none")
+    recommended_action:  Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+
+
+class Alert(Base):
+    __tablename__ = "alerts"
+
+    id:              Mapped[uuid.UUID]       = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    timestamp:       Mapped[datetime]        = mapped_column(DateTime, server_default=func.now())
+    alert_type:      Mapped[str]             = mapped_column(String(64), nullable=False)
+    severity:        Mapped[str]             = mapped_column(String(32), nullable=False)
+    message:         Mapped[str]             = mapped_column(Text, nullable=False)
+    truck_id:        Mapped[Optional[str]]   = mapped_column(String(64), nullable=True)
+    acknowledged:    Mapped[bool]            = mapped_column(Boolean, nullable=False, default=False, index=True)
+    acknowledged_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    acknowledged_by: Mapped[Optional[str]]   = mapped_column(String(128), nullable=True)
+
+
+class CalibrationEvent(Base):
+    __tablename__ = "calibration_events"
+
+    id:                      Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    timestamp:               Mapped[datetime]  = mapped_column(DateTime, server_default=func.now())
+    lab_pol_actual:          Mapped[float]     = mapped_column(Float, nullable=False)
+    model_pol_predicted:     Mapped[float]     = mapped_column(Float, nullable=False)
+    error:                   Mapped[float]     = mapped_column(Float, nullable=False)
+    triggered_recalibration: Mapped[bool]      = mapped_column(Boolean, nullable=False, default=False)
+
+
+class MillSettings(Base):
+    __tablename__ = "mill_settings"
+
+    id:                    Mapped[int]          = mapped_column(Integer, primary_key=True, default=1)
+    mill_name:             Mapped[str]          = mapped_column(String(256), nullable=False)
+    mill_location:         Mapped[str]          = mapped_column(String(256), nullable=False)
+    daily_capacity_tonnes: Mapped[int]          = mapped_column(Integer, nullable=False, default=2000)
+    min_acceptable_pol:    Mapped[float]        = mapped_column(Float, nullable=False, default=12.0)
+    premium_threshold:     Mapped[float]        = mapped_column(Float, nullable=False, default=18.5)
+    grade_a_threshold:     Mapped[float]        = mapped_column(Float, nullable=False, default=17.0)
+    grade_b_threshold:     Mapped[float]        = mapped_column(Float, nullable=False, default=15.5)
+    grade_c_threshold:     Mapped[float]        = mapped_column(Float, nullable=False, default=14.0)
+    price_per_grade:       Mapped[Optional[Any]] = mapped_column(JSON, nullable=True)
+    updated_at:            Mapped[datetime]     = mapped_column(DateTime, server_default=func.now())
+
+
+# ── Dependency injection ───────────────────────────────────────────────────────
+async def get_db() -> AsyncGenerator[AsyncSession, None]:  # type: ignore[override]
     async with AsyncSessionLocal() as session:
         try:
             yield session
@@ -47,99 +147,7 @@ async def get_db() -> AsyncSession:
             raise
 
 
-# ── Base ─────────────────────────────────────────────────────────────────────
-class Base(DeclarativeBase):
-    pass
-
-
-# ── Models ───────────────────────────────────────────────────────────────────
-class GradingSession(Base):
-    """A single sugarcane truck / batch grading event."""
-
-    __tablename__ = "grading_sessions"
-
-    id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
-    )
-    truck_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
-    farmer_id: Mapped[Optional[str]] = mapped_column(String(64), nullable=True, index=True)
-    variety: Mapped[Optional[str]] = mapped_column(String(128), nullable=True)
-
-    # ── Sensor readings ───────────────────────────────────────────────────────
-    brix: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
-    pol_percentage: Mapped[float] = mapped_column(Float, nullable=False)
-    moisture: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
-    fiber_percentage: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
-    weight_tonnes: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
-    temperature: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
-    nir_spectrum: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)
-
-    # ── ML outputs ────────────────────────────────────────────────────────────
-    grade: Mapped[str] = mapped_column(String(8), nullable=False)
-    confidence: Mapped[float] = mapped_column(Float, nullable=False)
-    shap_values: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)
-    model_version: Mapped[str] = mapped_column(String(32), default="v1.0.0")
-
-    # ── Metadata ─────────────────────────────────────────────────────────────
-    created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), server_default=func.now()
-    )
-    processing_time_ms: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
-    edge_device_id: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
-
-    # ── Relationships ────────────────────────────────────────────────────────
-    alerts: Mapped[list["Alert"]] = relationship(back_populates="grading_session")
-
-
-class Alert(Base):
-    """System-generated alert for anomalies or quality issues."""
-
-    __tablename__ = "alerts"
-
-    id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
-    )
-    grading_session_id: Mapped[Optional[uuid.UUID]] = mapped_column(
-        UUID(as_uuid=True), ForeignKey("grading_sessions.id"), nullable=True
-    )
-    alert_type: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
-    severity: Mapped[str] = mapped_column(String(16), nullable=False)  # LOW, MEDIUM, HIGH, CRITICAL
-    title: Mapped[str] = mapped_column(String(256), nullable=False)
-    message: Mapped[str] = mapped_column(Text, nullable=False)
-    is_resolved: Mapped[bool] = mapped_column(Boolean, default=False)
-    resolved_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
-    created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), server_default=func.now()
-    )
-    metadata_json: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)
-
-    grading_session: Mapped[Optional["GradingSession"]] = relationship(
-        back_populates="alerts"
-    )
-
-
-class ROIRecord(Base):
-    """ROI calculation record."""
-
-    __tablename__ = "roi_records"
-
-    id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
-    )
-    period_start: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
-    period_end: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
-    total_sessions: Mapped[int] = mapped_column(Integer, nullable=False)
-    avg_pol_manual: Mapped[float] = mapped_column(Float, nullable=False)
-    avg_pol_ai: Mapped[float] = mapped_column(Float, nullable=False)
-    revenue_gain: Mapped[float] = mapped_column(Float, nullable=False)
-    cost_saving: Mapped[float] = mapped_column(Float, nullable=False)
-    roi_percentage: Mapped[float] = mapped_column(Float, nullable=False)
-    created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), server_default=func.now()
-    )
-
-
 async def init_db() -> None:
-    """Create all tables."""
+    """Create all tables on startup."""
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
