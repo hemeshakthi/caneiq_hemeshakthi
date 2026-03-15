@@ -2,78 +2,151 @@
 @tailwind components;
 @tailwind utilities;
 
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap');
-
 @layer base {
   :root {
-    --background: 240 10% 3.9%;
-    --foreground: 0 0% 98%;
-    --card: 240 10% 6%;
-    --card-foreground: 0 0% 98%;
-    --border: 240 3.7% 15.9%;
-    --input: 240 3.7% 15.9%;
-    --primary: 142.1 76.2% 36.3%;
-    --primary-foreground: 355.7 100% 97.3%;
-    --muted: 240 3.7% 15.9%;
-    --muted-foreground: 240 5% 64.9%;
-    --accent: 240 3.7% 15.9%;
+    --bg: #0A0E1A;
+    --surface: #111827;
+    --surface-2: #1F2937;
+    --border: #1F2937;
+    --border-2: #374151;
+    --accent: #10B981;
+    --accent-dim: #065F46;
+    --premium: #A78BFA;
+    --warning: #F59E0B;
+    --danger: #EF4444;
+    --text: #F9FAFB;
+    --text-muted: #9CA3AF;
+    --text-dim: #6B7280;
   }
 
   * {
-    @apply border-border;
+    @apply border-gray-800;
+  }
+
+  html {
+    color-scheme: dark;
   }
 
   body {
-    @apply bg-gray-950 text-gray-100 font-sans antialiased;
+    background-color: #0A0E1A;
+    color: #F9FAFB;
+    font-family: var(--font-sans, 'Inter', ui-sans-serif, system-ui, sans-serif);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
   }
 
   h1, h2, h3, h4, h5, h6 {
+    font-family: var(--font-syne, 'Syne', ui-sans-serif, sans-serif);
     @apply font-semibold tracking-tight;
+  }
+
+  /* Custom scrollbar — emerald thumb */
+  ::-webkit-scrollbar {
+    width: 5px;
+    height: 5px;
+  }
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: #10B981;
+    border-radius: 4px;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background: #34D399;
+  }
+
+  /* Selection highlight */
+  ::selection {
+    background: rgba(16, 185, 129, 0.25);
+    color: #F9FAFB;
   }
 }
 
 @layer components {
+  /* ── Cards ─────────────────────────────────────────────────── */
   .card {
     @apply rounded-xl border border-gray-800 bg-gray-900 p-6 shadow-lg;
   }
 
   .metric-card {
-    @apply card transition-all duration-200 hover:border-caneiq-700 hover:shadow-caneiq-900/20;
+    @apply card transition-all duration-200 hover:border-emerald-800/60 hover:shadow-emerald-900/10;
   }
 
+  /* ── Buttons ────────────────────────────────────────────────── */
   .btn-primary {
-    @apply inline-flex items-center gap-2 rounded-lg bg-caneiq-600 px-4 py-2 text-sm font-medium
-           text-white transition-colors hover:bg-caneiq-500 disabled:opacity-50 disabled:cursor-not-allowed;
+    @apply inline-flex items-center gap-2 rounded-lg bg-emerald-600 px-4 py-2 text-sm font-medium
+           text-white transition-colors hover:bg-emerald-500 active:bg-emerald-700
+           disabled:opacity-50 disabled:cursor-not-allowed;
   }
 
   .btn-secondary {
     @apply inline-flex items-center gap-2 rounded-lg border border-gray-700 bg-gray-800 px-4 py-2
-           text-sm font-medium text-gray-300 transition-colors hover:bg-gray-700;
+           text-sm font-medium text-gray-300 transition-colors hover:bg-gray-700 hover:text-gray-100;
   }
 
+  .btn-ghost {
+    @apply inline-flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium text-gray-400
+           transition-colors hover:bg-gray-800 hover:text-gray-100;
+  }
+
+  /* ── Badges ─────────────────────────────────────────────────── */
   .badge {
     @apply inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold;
   }
 
-  .badge-grade-A { @apply badge bg-green-500/20 text-green-400 ring-1 ring-green-500/30; }
-  .badge-grade-B { @apply badge bg-lime-500/20 text-lime-400 ring-1 ring-lime-500/30; }
-  .badge-grade-C { @apply badge bg-yellow-500/20 text-yellow-400 ring-1 ring-yellow-500/30; }
-  .badge-grade-D { @apply badge bg-orange-500/20 text-orange-400 ring-1 ring-orange-500/30; }
-  .badge-grade-R { @apply badge bg-red-500/20 text-red-400 ring-1 ring-red-500/30; }
+  .badge-premium      { @apply badge bg-violet-500/20 text-violet-300 ring-1 ring-violet-500/30; }
+  .badge-grade-a      { @apply badge bg-emerald-500/20 text-emerald-400 ring-1 ring-emerald-500/30; }
+  .badge-grade-b      { @apply badge bg-blue-500/20 text-blue-400 ring-1 ring-blue-500/30; }
+  .badge-grade-c      { @apply badge bg-amber-500/20 text-amber-400 ring-1 ring-amber-500/30; }
+  .badge-substandard  { @apply badge bg-red-500/20 text-red-400 ring-1 ring-red-500/30; }
 
-  .sidebar-link {
+  /* keep old grade badge names for backward compat */
+  .badge-grade-A { @apply badge-grade-a; }
+  .badge-grade-B { @apply badge-grade-b; }
+  .badge-grade-C { @apply badge-grade-c; }
+  .badge-grade-D { @apply badge-substandard; }
+  .badge-grade-R { @apply badge-substandard; }
+
+  /* ── Navigation ─────────────────────────────────────────────── */
+  .nav-link {
     @apply flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium text-gray-400
-           transition-colors hover:bg-gray-800 hover:text-gray-100;
+           transition-all duration-150 hover:bg-gray-800 hover:text-gray-100;
   }
 
-  .sidebar-link-active {
-    @apply sidebar-link bg-caneiq-900/50 text-caneiq-400 hover:bg-caneiq-900/70 hover:text-caneiq-300;
+  .nav-active {
+    @apply nav-link bg-emerald-950/70 text-emerald-400 hover:bg-emerald-950/90 hover:text-emerald-300;
+  }
+
+  /* backward compat aliases */
+  .sidebar-link        { @apply nav-link; }
+  .sidebar-link-active { @apply nav-active; }
+
+  /* ── Typography helpers ─────────────────────────────────────── */
+  .font-mono {
+    font-family: var(--font-mono, 'DM Mono', ui-monospace, monospace) !important;
+  }
+
+  .font-heading {
+    font-family: var(--font-syne, 'Syne', ui-sans-serif, sans-serif) !important;
+  }
+
+  /* ── Skeleton loader ─────────────────────────────────────────── */
+  .skeleton {
+    @apply animate-pulse rounded bg-gray-800;
+  }
+
+  /* ── Input ───────────────────────────────────────────────────── */
+  .input {
+    @apply w-full rounded-lg border border-gray-700 bg-gray-800 px-3 py-2 text-sm text-gray-100
+           placeholder-gray-500 focus:border-emerald-600 focus:outline-none focus:ring-1 focus:ring-emerald-600/50
+           transition-colors;
   }
 }
 
 @layer utilities {
   .text-gradient {
-    @apply bg-gradient-to-r from-caneiq-400 to-emerald-300 bg-clip-text text-transparent;
+    @apply bg-gradient-to-r from-emerald-400 to-teal-300 bg-clip-text text-transparent;
   }
 
   .scrollbar-hide {
@@ -83,4 +156,32 @@
   .scrollbar-hide::-webkit-scrollbar {
     display: none;
   }
+
+  .glass {
+    background: rgba(17, 24, 39, 0.8);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+  }
+}
+
+/* ── Keyframes ───────────────────────────────────────────────────── */
+@keyframes pulse-ring {
+  0%   { transform: scale(0.95); box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.7); }
+  70%  { transform: scale(1);    box-shadow: 0 0 0 8px rgba(16, 185, 129, 0); }
+  100% { transform: scale(0.95); box-shadow: 0 0 0 0 rgba(16, 185, 129, 0); }
+}
+
+@keyframes slide-in-right {
+  from { transform: translateX(100%); opacity: 0; }
+  to   { transform: translateX(0);    opacity: 1; }
+}
+
+@keyframes shimmer {
+  from { background-position: -400px 0; }
+  to   { background-position: calc(400px + 100%) 0; }
+}
+
+@keyframes fade-in {
+  from { opacity: 0; transform: translateY(8px); }
+  to   { opacity: 1; transform: translateY(0); }
 }

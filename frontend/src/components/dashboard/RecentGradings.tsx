@@ -28,11 +28,11 @@ export default function RecentGradings() {
               <div>
                 <span className="text-sm font-medium text-gray-200">{s.truck_id}</span>
                 <span className="text-xs text-gray-500 ml-2">
-                  {formatDistanceToNow(new Date(s.created_at), { addSuffix: true })}
+                  {formatDistanceToNow(new Date(s.created_at ?? s.timestamp), { addSuffix: true })}
                 </span>
               </div>
               <div className="flex items-center gap-3">
-                <span className="text-sm font-mono text-gray-300">{s.pol_percentage.toFixed(2)}%</span>
+                <span className="text-sm font-mono text-gray-300">{(s.pol_percentage ?? s.pol_pct ?? 0).toFixed(2)}%</span>
                 <span
                   className="badge text-xs font-bold"
                   style={{ color: GRADE_COLORS[s.grade], background: `${GRADE_COLORS[s.grade]}20` }}

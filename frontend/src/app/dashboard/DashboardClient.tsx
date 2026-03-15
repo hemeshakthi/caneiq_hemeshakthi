@@ -39,7 +39,7 @@ export default function DashboardClient() {
         />
         <MetricCard
           title="Avg Pol%"
-          value={summary ? `${summary.avg_pol_percentage.toFixed(2)}%` : '—'}
+          value={summary ? `${(summary.avg_pol_percentage ?? summary.avg_pol_pct ?? 0).toFixed(2)}%` : '—'}
           subtitle="Model MAE ±0.18%"
           icon={<Activity className="h-5 w-5 text-blue-400" />}
           loading={isLoading}
@@ -53,9 +53,9 @@ export default function DashboardClient() {
         <MetricCard
           title="Active Alerts"
           value={String(alertStats?.unresolved ?? '—')}
-          subtitle={alertStats?.unresolved > 0 ? 'Needs attention' : 'All clear'}
+          subtitle={(alertStats?.unresolved ?? 0) > 0 ? 'Needs attention' : 'All clear'}
           icon={
-            alertStats?.unresolved > 0
+            (alertStats?.unresolved ?? 0) > 0
               ? <AlertTriangle className="h-5 w-5 text-orange-400" />
               : <CheckCircle className="h-5 w-5 text-green-400" />
           }

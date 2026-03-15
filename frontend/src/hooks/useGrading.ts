@@ -12,7 +12,7 @@ export function useGrading() {
     onMutate: () => setIsGrading(true),
     onSuccess: (data) => {
       setLastResult(data);
-      toast.success(`Grade ${data.grade} — ${data.pol_percentage.toFixed(2)}% Pol`);
+      toast.success(`Grade ${data.grade} — ${(data.pol_percentage ?? data.pol_pct ?? 0).toFixed(2)}% Pol`);
     },
     onError: (err: Error) => toast.error(err.message),
     onSettled: () => setIsGrading(false),

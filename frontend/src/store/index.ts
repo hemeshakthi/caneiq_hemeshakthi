@@ -2,7 +2,36 @@ import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import type { Alert, GradingResult } from '@/types';
 
-// ── Grading Store ─────────────────────────────────────────────────────────────
+// ── Main CaneIQ store ─────────────────────────────────────────────────────────
+interface CaneIQStore {
+  activeTruck: GradingResult | null;
+  streamConnected: boolean;
+  unreadAlerts: number;
+  isDemoMode: boolean;
+  userRole: 'operator' | 'manager' | 'finance';
+  setActiveTruck: (truck: GradingResult | null) => void;
+  setStreamConnected: (v: boolean) => void;
+  setUnreadAlerts: (n: number) => void;
+  incrementUnreadAlerts: () => void;
+  setDemoMode: (v: boolean) => void;
+  setUserRole: (role: 'operator' | 'manager' | 'finance') => void;
+}
+
+export const useCaneIQStore = create<CaneIQStore>()((set) => ({
+  activeTruck: null,
+  streamConnected: false,
+  unreadAlerts: 0,
+  isDemoMode: false,
+  userRole: 'operator',
+  setActiveTruck: (truck) => set({ activeTruck: truck }),
+  setStreamConnected: (v) => set({ streamConnected: v }),
+  setUnreadAlerts: (n) => set({ unreadAlerts: n }),
+  incrementUnreadAlerts: () => set((s) => ({ unreadAlerts: s.unreadAlerts + 1 })),
+  setDemoMode: (v) => set({ isDemoMode: v }),
+  setUserRole: (role) => set({ userRole: role }),
+}));
+
+// ── Grading history store ─────────────────────────────────────────────────────
 interface GradingStore {
   lastResult: GradingResult | null;
   isGrading: boolean;
@@ -12,7 +41,7 @@ interface GradingStore {
   clearHistory: () => void;
 }
 
-export const useGradingStore = create<GradingStore>((set) => ({
+export const useGradingStore = create<GradingStore>()((set) => ({
   lastResult: null,
   isGrading: false,
   recentResults: [],
@@ -25,7 +54,7 @@ export const useGradingStore = create<GradingStore>((set) => ({
   clearHistory: () => set({ recentResults: [], lastResult: null }),
 }));
 
-// ── Alert Store ───────────────────────────────────────────────────────────────
+// ── Alert store ───────────────────────────────────────────────────────────────
 interface AlertStore {
   unreadCount: number;
   alerts: Alert[];
@@ -34,7 +63,7 @@ interface AlertStore {
   incrementUnread: () => void;
 }
 
-export const useAlertStore = create<AlertStore>((set) => ({
+export const useAlertStore = create<AlertStore>()((set) => ({
   unreadCount: 0,
   alerts: [],
   setAlerts: (alerts) => set({ alerts }),
@@ -42,7 +71,7 @@ export const useAlertStore = create<AlertStore>((set) => ({
   incrementUnread: () => set((state) => ({ unreadCount: state.unreadCount + 1 })),
 }));
 
-// ── UI Store (persisted) ──────────────────────────────────────────────────────
+// ── UI store (persisted) ──────────────────────────────────────────────────────
 interface UIStore {
   sidebarCollapsed: boolean;
   theme: 'dark' | 'light';
@@ -62,7 +91,7 @@ export const useUIStore = create<UIStore>()(
   )
 );
 
-// ── Settings Store (persisted) ────────────────────────────────────────────────
+// ── Settings store (persisted) ────────────────────────────────────────────────
 interface SettingsStore {
   apiUrl: string;
   confidenceThreshold: number;

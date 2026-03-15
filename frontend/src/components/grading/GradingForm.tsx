@@ -32,7 +32,7 @@ export default function GradingForm({ onResult }: Props) {
     onSuccess: (data) => {
       setLastResult(data);
       onResult(data);
-      toast.success(`Grade ${data.grade} — Pol% ${data.pol_percentage.toFixed(2)}`);
+      toast.success(`Grade ${data.grade} — Pol% ${(data.pol_percentage ?? data.pol_pct ?? 0).toFixed(2)}`);
     },
     onError: (err: Error) => toast.error(err.message),
     onSettled: () => setIsGrading(false),
